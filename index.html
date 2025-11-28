@@ -1,0 +1,215 @@
+// =================================================================
+// 1. 전역 변수 및 상태 관리
+// =================================================================
+
+// URL 파라미터에서 추출한 데이터 구조 (귀하의 URL 예시 기반)
+let appData = {
+    rows: 0,
+    cols: 0,
+    totalStudents: 0,
+    arrangement: [], // 현재 배치 상태
+    fixedSeats: {}   // 고정된 자리 (현재는 사용 안함)
+};
+
+// 🚩 버그 수정용 상태 변수: URL을 통해 로드되었는지 여부
+let isSavedState = false; 
+
+
+// =================================================================
+// 2. 유틸리티 함수 (자리 섞기)
+// =================================================================
+
+/**
+ * 배열 요소를 무작위로 섞는 Fisher-Yates 알고리즘
+ * @param {Array} array 섞을 배열
+ * @returns {Array} 섞인 배열
+ */
+function shuffleArray(array) {
+    for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+    }
+    return array;
+}
+
+
+// =================================================================
+// 3. UI 업데이트 및 렌더링 (가정)
+// =================================================================
+
+/**
+ * appData.arrangement를 기반으로 자리판 HTML을 업데이트하는 함수 (가정)
+ */
+function updateGrid() {
+    const container = document.getElementById('seat-container');
+    if (!container) return;
+
+    // 자리판 초기화 (기존 내용 삭제)
+    container.innerHTML = '';
+    
+    // CSS Grid 설정
+    container.style.gridTemplateColumns = `repeat(${appData.cols}, 1fr)`;
+
+    // 배치된 학생 번호를 순서대로 가져와 HTML 생성
+    appData.arrangement.forEach((studentId, index) => {
+        const seat = document.createElement('div');
+        seat.className = 'seat';
+        // 학생 번호가 '0'이나 빈 문자열이면 빈 자리로 간주
+        seat.textContent = studentId && studentId !== "0" ? studentId : ''; 
+
+        // 자리 ID 부여 (선택적)
+        seat.id = `seat-${index}`; 
+
+        container.appendChild(seat);
+    });
+    
+    // (이곳에 URL 업데이트 로직을 추가하여 현재 상태를 주소창에 반영할 수 있습니다)
+    // updateUrlWithData(appData); 
+}
+
+
+// =================================================================
+// 4. 자리 배치 실행 로직
+// =================================================================
+
+/**
+ * 실제 랜덤 배치를 실행하고 UI를 업데이트하는 함수
+ */
+function randomSeat() {
+    const totalSeats = appData.rows * appData.cols;
+    const students = Array.from({ length: appData.totalStudents }, (_, i) => String(i + 1));
+    
+    // 학생 번호 섞기
+    shuffleArray(students);
+    
+    // 배치 배열 생성 (남은 자리는 '0' 또는 빈 문자열로 채우기)
+    const newArrangement = students.slice(0, totalSeats);
+    while (newArrangement.length < totalSeats) {
+        newArrangement.push(''); // 빈 자리
+    }
+    
+    appData.arrangement = newArrangement;
+    
+    // UI 업데이트
+    updateGrid();
+    
+    // 배치가 완료되었으므로 '저장된 상태'로 간주하여,
+    // 이 상태에서 '랜덤 배치' 버튼을 다시 누르면 작동하지 않게 설정
+    isSavedState = true; 
+}
+
+
+// =================================================================
+// 5. URL 데이터 로드 및 초기화
+// =================================================================
+
+/**
+ * URL에서 'data' 파라미터를 읽어 appData를 초기화하는 함수
+ */
+function loadDataFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const dataString = params.get('data');
+
+    if (dataString) {
+        try {
+            const decodedData = JSON.parse(atob(dataString));
+            
+            // 데이터 병합 및 유효성 검사
+            appData = {
+                ...appData, // 기본 값 유지
+                ...decodedData, // 로드된 값 덮어쓰기
+            };
+            
+            // URL로 데이터가 로드되었으므로 '저장된 상태' 플래그 설정
+            isSavedState = true; 
+            console.log('데이터 로드 완료. 저장 상태:', isSavedState);
+            
+            updateGrid(); // 로드된 데이터로 자리판 즉시 업데이트
+            return true;
+        } catch (e) {
+            console.error("URL 데이터 디코딩 또는 파싱 오류:", e);
+            return false;
+        }
+    }
+    
+    // URL에 데이터가 없을 경우 기본값으로 초기화 (예: 5x6, 30명)
+    appData.rows = 5;
+    appData.cols = 6;
+    appData.totalStudents = 30;
+    appData.arrangement = [];
+    isSavedState = false;
+    return false;
+}
+
+
+// =================================================================
+// 6. 이벤트 리스너 및 카운트다운 로직 (요청 사항)
+// =================================================================
+
+document.addEventListener('DOMContentLoaded', () => {
+    
+    // 1. 초기 데이터 로드 (가장 먼저 실행)
+    loadDataFromUrl(); 
+
+    // 2. 버튼 및 디스플레이 요소 가져오기
+    const randomBtn = document.getElementById('random-btn');
+    const countdownElement = document.getElementById('countdown-display'); 
+
+    if (!randomBtn || !countdownElement) {
+        console.error("HTML 요소(random-btn 또는 countdown-display)를 찾을 수 없습니다.");
+        return;
+    }
+
+    // 3. 버튼 클릭 이벤트 설정
+    randomBtn.addEventListener('click', function() {
+        
+        // 🐛 버그 수정 로직: 저장된 상태에서 재배치 방지
+        if (isSavedState) {
+            countdownElement.textContent = "✅ 이미 공유된 저장 배치 상태입니다. 새로운 배치를 원하시면 페이지를 초기화하세요.";
+            countdownElement.style.color = '#1e7e34'; // 초록색 계열
+            countdownElement.style.display = 'block';
+            
+            setTimeout(() => {
+                countdownElement.style.display = 'none';
+                countdownElement.textContent = '';
+                countdownElement.style.color = '';
+            }, 3000); // 3초 후 메시지 사라짐
+            
+            return; 
+        }
+
+        // ⏱️ 기능 개선 로직: 3초 카운트다운 실행
+        
+        randomBtn.disabled = true; // 중복 클릭 방지
+        let countdown = 3;
+        
+        countdownElement.textContent = `자리 배치 ${countdown}초 전...`; 
+        countdownElement.style.color = '#007bff'; // 파란색 계열
+        countdownElement.style.display = 'block'; 
+
+        const timer = setInterval(() => {
+            countdown--;
+            if (countdown > 0) {
+                countdownElement.textContent = `자리 배치 ${countdown}초 전...`;
+            } else {
+                clearInterval(timer); // 타이머 중지
+                
+                // **자리 배치 함수 실행**
+                randomSeat(); 
+                
+                // 배치 완료 메시지
+                countdownElement.textContent = "✨ 배치 완료!";
+                countdownElement.style.color = '#ffc107'; // 노란색 계열
+                
+                setTimeout(() => {
+                    countdownElement.style.display = 'none'; 
+                    countdownElement.textContent = '';
+                    countdownElement.style.color = '';
+                    randomBtn.disabled = false; // 버튼 다시 활성화
+                }, 1000); // "배치 완료!"는 1초 후 사라짐
+            }
+        }, 1000); 
+    });
+});
+
+// =================================================================
